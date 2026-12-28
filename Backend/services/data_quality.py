@@ -59,7 +59,7 @@ def _countries() -> set[str]:
 
 def manufacturer_problem(row: dict[str, Any], countries: set[str] | None = None) -> str:
     """Which manufacturer check a row fails, or "" when it shows a plausible maker."""
-    from services.vendor_display import clean_manufacturer
+    from services.vendor_display import STREET_WORDS, clean_manufacturer
 
     raw = _text(row.get("manufacturer_name"))
     company = _text(row.get("company"))
@@ -78,6 +78,8 @@ def manufacturer_problem(row: dict[str, Any], countries: set[str] | None = None)
             or "@" in name
             or "http" in lowered
             or not re.search(r"[A-Za-z]{2}", name)
+            # An address the name cleanup did not recognise.
+            or (re.search(r"\d", name) and STREET_WORDS.search(name))
         ):
             return "manufacturer_suspicious"
     return ""

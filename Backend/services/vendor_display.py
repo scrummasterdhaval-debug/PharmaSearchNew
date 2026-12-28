@@ -147,19 +147,47 @@ def clean_manufacturer(value: object) -> str:
             for part in re.split(r"\s+OR\s+|;\s*", sentence.group("names"))
         ]
         names = [name for name in names if COMPANY_WORDS.search(name) or len(name.split()) <= 5]
-        return "; ".join(_distinct_names(name for name in names if name))
+        return "; ".join(_distinct_names(_without_address(name) for name in names if name))
     if not text:
         return ""
     parts = [part.strip() for part in text.split(";") if part.strip()]
     if len(parts) < 2:
-        return text
+        return _without_address(text)
     # An address line is not a name: keep the parts that read as companies,
     # or the first part when none does. "Industrial Park Sapes" is a place.
     names = [
         part for part in parts
         if COMPANY_WORDS.search(part) and not (ADDRESS_WORDS.search(part) and not LEGAL_FORMS.search(part))
     ] or parts[:1]
-    return "; ".join(_distinct_names(names))
+    return "; ".join(_distinct_names(_without_address(name) for name in names))
+
+
+STREET_WORDS = re.compile(
+    r"\b(?:park|estate|zone|road|rd|street|str|st|strasse|straße|avenue|ave|avenida|boulevard|blvd|lane|way"
+    r"|block|floor|building|box|area|prefecture|rue|via|calle|ul|shosse|chaussee|plaza|square|industrial"
+    r"|carretera|avda|paseo|poligono|polígono|piazza|viale|platz|allee|weg|ulica|utca|cesta|straat|laan|vej"
+    r"|gatan|gata|rua|estrada|strada|odos|sokak|cad)\b\.?",
+    re.IGNORECASE,
+)
+
+
+def _without_address(name: str) -> str:
+    """The company's name without the address written after it.
+
+        "Balkanpharma-Dupnitsa AD, 3 Samokovsko Shosse Str., Dupnista, 2600"
+            -> "Balkanpharma-Dupnitsa AD"
+        "Merck Sharp & Dohme, LLC" and "Pfizer, Inc." stay whole.
+    """
+    from services.search_pipeline import GLOBAL_COUNTRIES
+
+    segments = [segment.strip() for segment in name.split(",")]
+    if len(segments) < 2:
+        return name
+    countries = {country.lower() for country in GLOBAL_COUNTRIES}
+    for index, segment in enumerate(segments[1:], start=1):
+        if re.search(r"\d", segment) or STREET_WORDS.search(segment) or segment.strip(" .").lower() in countries:
+            return ", ".join(segments[:index]).strip(" ,")
+    return name
 
 
 def _name_key(name: str) -> str:

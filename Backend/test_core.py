@@ -5435,7 +5435,20 @@ class ManufacturerDuplicateTests(unittest.TestCase):
 
         self.assertEqual(clean_manufacturer("PFIZER LTD; Pfizer Ltd"), "PFIZER LTD")
         self.assertEqual(clean_manufacturer("Genzyme Ireland Ltd; Genzyme Ireland Ltd."), "Genzyme Ireland Ltd")
-        self.assertEqual(clean_manufacturer("AstraZeneca AB, Sweden; AstraZeneca AB"), "AstraZeneca AB, Sweden")
+        self.assertEqual(clean_manufacturer("AstraZeneca AB, Sweden; AstraZeneca AB"), "AstraZeneca AB")
+
+    def test_the_address_after_a_name_is_left_out(self):
+        from services.vendor_display import clean_manufacturer
+
+        # As MHRA lists the maker of a dapagliflozin generic.
+        self.assertEqual(
+            clean_manufacturer("Balkanpharma-Dupnitsa AD, 3 Samokovsko Shosse Str., Dupnista, 2600"),
+            "Balkanpharma-Dupnitsa AD",
+        )
+        self.assertEqual(clean_manufacturer("Laboratorios Cinfa, S.A., Carretera Olaz-Chipi, 10"), "Laboratorios Cinfa, S.A.")
+        # Commas that belong to the name stay.
+        self.assertEqual(clean_manufacturer("Merck Sharp & Dohme, LLC"), "Merck Sharp & Dohme, LLC")
+        self.assertEqual(clean_manufacturer("Pfizer, Inc."), "Pfizer, Inc.")
 
     def test_two_plants_of_one_group_both_stay(self):
         from services.vendor_display import clean_manufacturer
