@@ -5429,6 +5429,24 @@ class HealthCanadaProductPageTests(unittest.TestCase):
             self.assertIn("STERIMAX INC", health_canada_product("88423").body.decode())
 
 
+class ManufacturerDuplicateTests(unittest.TestCase):
+    def test_one_maker_written_two_ways_is_shown_once(self):
+        from services.vendor_display import clean_manufacturer
+
+        self.assertEqual(clean_manufacturer("PFIZER LTD; Pfizer Ltd"), "PFIZER LTD")
+        self.assertEqual(clean_manufacturer("Genzyme Ireland Ltd; Genzyme Ireland Ltd."), "Genzyme Ireland Ltd")
+        self.assertEqual(clean_manufacturer("AstraZeneca AB, Sweden; AstraZeneca AB"), "AstraZeneca AB, Sweden")
+
+    def test_two_plants_of_one_group_both_stay(self):
+        from services.vendor_display import clean_manufacturer
+
+        self.assertEqual(
+            clean_manufacturer("Pfizer Ltd; Pfizer Manufacturing Belgium NV"),
+            "Pfizer Ltd; Pfizer Manufacturing Belgium NV",
+        )
+        self.assertEqual(clean_manufacturer("Sandoz GmbH; Sandoz GmbH; Lek d.d."), "Sandoz GmbH; Lek d.d.")
+
+
 class SearchScopeTests(unittest.TestCase):
     """A region, a country or a source searches exactly the connectors the
     registry puts there: the main page offers its lists from the registry."""

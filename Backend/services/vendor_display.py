@@ -147,7 +147,7 @@ def clean_manufacturer(value: object) -> str:
             for part in re.split(r"\s+OR\s+|;\s*", sentence.group("names"))
         ]
         names = [name for name in names if COMPANY_WORDS.search(name) or len(name.split()) <= 5]
-        return "; ".join(dict.fromkeys(name for name in names if name))
+        return "; ".join(_distinct_names(name for name in names if name))
     if not text:
         return ""
     parts = [part.strip() for part in text.split(";") if part.strip()]
@@ -159,7 +159,33 @@ def clean_manufacturer(value: object) -> str:
         part for part in parts
         if COMPANY_WORDS.search(part) and not (ADDRESS_WORDS.search(part) and not LEGAL_FORMS.search(part))
     ] or parts[:1]
-    return "; ".join(dict.fromkeys(names))
+    return "; ".join(_distinct_names(names))
+
+
+def _name_key(name: str) -> str:
+    """A maker's name compared without case, accents, punctuation or a trailing country.
+
+    "PFIZER LTD", "Pfizer Ltd." and "Pfizer Ltd, United Kingdom" are one name;
+    "Pfizer Manufacturing Belgium NV" is another plant and stays.
+    """
+    from services.search_pipeline import GLOBAL_COUNTRIES
+
+    folded = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    head, _, tail = folded.rpartition(",")
+    countries = {country.lower() for country in GLOBAL_COUNTRIES} | {"uk", "usa", "u.s.a.", "the netherlands"}
+    if head and tail.strip(" .") in countries:
+        folded = head
+    return " ".join(re.findall(r"[a-z0-9]+", folded))
+
+
+def _distinct_names(names: Any) -> list[str]:
+    """Each maker once, in the order given, written as it first appeared."""
+    kept: dict[str, str] = {}
+    for name in names:
+        key = _name_key(name)
+        if key and key not in kept:
+            kept[key] = name
+    return list(kept.values())
 
 
 # --- Status ----------------------------------------------------------------------
