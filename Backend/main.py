@@ -1481,10 +1481,17 @@ def search_page(
             "</p>"
             "<script>(function () {"
             f"var pendingUrl = {json.dumps(pending_href)}, settledUrl = {json.dumps(settled_href)};"
-            f"var started = Date.now(), giveUpAfter = {(live_timeout + 15) * 1000};"
+            f"var started = Date.now(), giveUpAfter = {(live_timeout + 15) * 1000}, leaving = false;"
+            # A filter changed, a link followed, a form sent: the person is
+            # going elsewhere, and a reload now would take them back here.
+            "window.addEventListener('beforeunload', function () { leaving = true; });"
+            "document.addEventListener('change', function () { leaving = true; }, true);"
+            "document.addEventListener('submit', function () { leaving = true; }, true);"
             "function check() {"
+            "  if (leaving) { return; }"
             "  if (Date.now() - started > giveUpAfter) { location.replace(settledUrl); return; }"
             "  fetch(pendingUrl, {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (data) {"
+            "    if (leaving) { return; }"
             "    if (!data.pending.length) { location.replace(settledUrl); return; }"
             "    document.getElementById('still-searching-names').textContent = data.pending.join(', ');"
             "    setTimeout(check, 4000);"
