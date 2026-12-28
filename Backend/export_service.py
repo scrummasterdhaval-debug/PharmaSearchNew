@@ -12,6 +12,7 @@ from openpyxl.utils import get_column_letter
 from config import EXPORT_DIR
 from core.logging_config import get_logger
 from repository import region_for_country
+from services.readable_links import readable_product_address
 from services.ai_enrichment import enrichment_metadata
 from services.english_normalizer import english_row
 from services.field_availability import field_value
@@ -214,7 +215,8 @@ def build_export_rows(substance: str, results: list[dict[str, Any]]) -> list[dic
         product = clean_brand_name(item.get("product", ""))
         country = item.get("country", "")
         company = item.get("company", "")
-        product_url = product_details_url(item)
+        # Raw API records (Health Canada, openFDA) become pages a person can read.
+        product_url = readable_product_address(product_details_url(item), item)
         source_url = item.get("source_url") or item.get("url", "")
         pdf_url = first_value(item.get("document_url"), item.get("pdf_url"))
         smpc_url = smpc_document_url(item)

@@ -1,0 +1,120 @@
+{% extends "admin/page.html" %}
+{% import "admin/_macros.html" as ui %}
+{% block title %}Data quality{% endblock %}
+{% block heading %}Data quality{% endblock %}
+{% block subheading %}Checked every night at 05:00: what customers would see as wrong, source by source.{% endblock %}
+
+{% block main %}
+<section class="panel">
+    <header>
+        <h2>{% if report %}Last check {{ report.generated_at[:16]|replace("T", " ") }} UTC{% else %}No check yet{% endif %}</h2>
+        <span class="hint">{% if report %}{{ ui.count(report.rows) }} stored products{% endif %}</span>
+    </header>
+    <div class="panel-body">
+        <form method="post" action="/admin/quality/run" class="filter-row">
+            <button class="btn-primary" type="submit">Run the check now</button>
+            <span class="field-hint">
+                {% if recipients %}What gets worse is emailed to {{ recipients|join(", ") }}.
+                {% else %}No alert address: set PHARMASEARCH_QUALITY_EMAIL in secrets.env to be emailed when something gets worse.{% endif %}
+            </span>
+        </form>
+    </div>
+</section>
+
+{% if report %}
+{% if report.fixed %}
+<section class="panel">
+    <header><h2>Fixed automatically before this check</h2></header>
+    <div class="panel-body">
+        <p>{{ ui.count(report.fixed.duplicate_rows_merged) }} duplicate product row(s) merged into their fullest copy.
+        Links that open raw data (Health Canada, FDA) are opened as readable pages on the results page and in the download.</p>
+        <p class="field-hint">Missing or doubtful manufacturer names are not changed automatically: they are listed below for a person to check.</p>
+    </div>
+</section>
+{% endif %}
+<section class="panel {% if report.regressions %}danger{% endif %}">
+    <header><h2>Got worse since the check before</h2><span class="hint">{{ report.regressions|length }}</span></header>
+    <div class="panel-body">
+        {% if report.regressions %}
+            <ul>
+            {% for item in report.regressions %}
+                <li><strong>{{ item.source }}</strong>: {{ checks.get(item.check, "stopped answering searches") }} — {{ item.before }} → {{ item.now }}</li>
+            {% endfor %}
+            </ul>
+        {% else %}
+            <p class="field-hint">Nothing got clearly worse.</p>
+        {% endif %}
+    </div>
+</section>
+
+<section class="panel">
+    <header><h2>Sources, worst first</h2><span class="hint">score 100 = none of the problems below</span></header>
+    <div class="table-scroll">
+        <table class="admin-table">
+            <thead><tr>
+                <th>Source</th><th class="num">Products</th><th>Score</th>
+                {% for check, label in checks.items() %}<th class="num" title="{{ label }}">{{ short[check] }}</th>{% endfor %}
+            </tr></thead>
+            <tbody>
+            {% for item in report.sources|sort(attribute="score") %}
+                <tr>
+                    <td><a class="link" href="#source-{{ loop.index }}">{{ item.source }}</a></td>
+                    <td class="num">{{ ui.count(item.rows) }}</td>
+                    <td>{{ ui.meter(item.score) }}</td>
+                    {% for check in checks %}<td class="num">{{ item.rates[check] }}%</td>{% endfor %}
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="panel-body">
+        <p class="field-hint">
+            {% for check, label in checks.items() %}<strong>{{ short[check] }}</strong>: {{ label }}.{% if not loop.last %} {% endif %}{% endfor %}
+            "Holder only" is not counted in the score: most regulators publish only the licence holder.
+        </p>
+    </div>
+</section>
+
+{% set stopped = report.health|selectattr("stopped")|list %}
+<section class="panel">
+    <header><h2>Searches in the last 7 days</h2><span class="hint">{{ stopped|length }} source(s) stopped answering</span></header>
+    <div class="table-scroll">
+        <table class="admin-table">
+            <thead><tr><th>Source</th><th class="num">Searches</th><th class="num">Answered</th><th class="num">Errors</th><th>Last answer</th></tr></thead>
+            <tbody>
+            {% for item in report.health|sort(attribute="ok") %}
+                <tr{% if item.stopped %} style="background:#fdecea"{% endif %}>
+                    <td>{{ item.source }}{% if item.stopped %} — <strong>stopped</strong>{% endif %}</td>
+                    <td class="num">{{ item.runs }}</td><td class="num">{{ item.ok }}</td><td class="num">{{ item.failed }}</td>
+                    <td>{{ item.last_ok[:16]|replace("T", " ") }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{% for item in report.sources|sort(attribute="score") %}
+    {% if item.examples %}
+    <section class="panel" id="source-{{ loop.index }}">
+        <header><h2>{{ item.source }}</h2><span class="hint">score {{ item.score }} · example rows</span></header>
+        <div class="panel-body">
+        {% for check, rows in item.examples.items() %}
+            <h3 style="font-size:14px;margin:12px 0 6px">{{ checks[check] }} — {{ ui.count(item.counts[check]) }} rows</h3>
+            <div class="table-scroll">
+                <table class="admin-table">
+                    <thead><tr><th>Molecule</th><th>Product</th><th>Company</th><th>Country</th><th>What was found</th></tr></thead>
+                    <tbody>
+                    {% for row in rows %}
+                        <tr><td>{{ row.substance }}</td><td>{{ row.product }}</td><td>{{ row.company }}</td><td>{{ row.country }}</td><td>{{ row.value }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+{% endfor %}
+{% endif %}
+{% endblock %}

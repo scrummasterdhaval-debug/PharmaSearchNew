@@ -155,6 +155,12 @@ Email (password resets and sign-up confirmation):
   or BREVO_API_KEY
   FROM_EMAIL                        Sender address
   PHARMASEARCH_REQUIRE_EMAIL_CONFIRMATION
+  PHARMASEARCH_QUALITY_EMAIL        Who gets the nightly data quality alert
+
+Data quality: every night at 05:00 the jobs container merges duplicate
+product rows, scores each source (missing or doubtful manufacturer names,
+unreadable links, missing fields, sources that stopped answering) and emails
+what got worse. Report: admin area, "Data quality" (/admin/quality).
 
 Optional AI enrichment (fills fields from documents; off unless enabled):
   PHARMASEARCH_AI_ENABLED, OPENAI_API_KEY, PHARMASEARCH_AI_MODEL,

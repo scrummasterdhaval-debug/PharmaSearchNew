@@ -255,6 +255,6 @@ def dpd_product(drug_code: str) -> dict[str, list[dict]]:
     if not code.isdigit():
         return {name: [] for name in PRODUCT_DATASETS}
     record = {name: list(rows) for name, rows in _dpd_product_cached(code)}
-    if not record.get("drugproduct"):
+    if not any(str(row.get("brand_name") or "").strip() for row in record.get("drugproduct") or []):
         _dpd_product_cached.cache_clear()
     return record

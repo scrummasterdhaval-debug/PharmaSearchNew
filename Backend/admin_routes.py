@@ -695,6 +695,50 @@ async def export_route(request: Request) -> Response:
 
 # --------------------------------------------------------- manufacturer lookup
 
+# ---------------------------------------------------------------- data quality
+
+QUALITY_SHORT = {
+    "manufacturer_missing": "No maker",
+    "manufacturer_holder_only": "Holder only",
+    "manufacturer_suspicious": "Odd maker",
+    "unreadable_link": "Bad link",
+    "duplicate_rows": "Duplicates",
+    "missing_key_fields": "Missing fields",
+}
+
+
+@router.get("/quality", response_class=HTMLResponse)
+def quality_page(request: Request):
+    redirect = _login_required(request)
+    if redirect:
+        return redirect
+    from services import data_quality
+
+    notices: list[dict[str, str]] = []
+    if request.query_params.get("done") == "started":
+        notices = _notice("ok", "The check is running; reload this page in a minute for the new report.")
+    reports = data_quality.latest_reports(1)
+    return _render(
+        request, "quality.html", active="quality", notices=notices,
+        report=reports[0] if reports else None, checks=data_quality.CHECKS, short=QUALITY_SHORT,
+        recipients=data_quality.alert_recipients(),
+    )
+
+
+@router.post("/quality/run")
+def quality_run(request: Request) -> Response:
+    redirect = _login_required(request)
+    if redirect:
+        return redirect
+    import threading
+
+    from services import data_quality
+
+    # A few seconds for a large store: run it aside and come back to the page.
+    threading.Thread(target=data_quality.run_check, name="quality-check", daemon=True).start()
+    return RedirectResponse("/admin/quality?done=started", status_code=303)
+
+
 @router.get("/email", response_class=HTMLResponse)
 def email_page(request: Request):
     redirect = _login_required(request)

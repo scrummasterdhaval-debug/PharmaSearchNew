@@ -33,7 +33,8 @@ from sources.ema_product_parser import NotAnEmaPage, extract_product_page
 from sources.open_registers import warm_open_registers
 from sources.mhra import run_mhra_search
 from sources.mhra_product_parser import extract_mhra_product_page
-from sources.health_canada import DPD_API_RECORD, DPD_OFFICIAL_PAGE, dpd_product, drug_code_of as health_canada_drug_code
+from sources.health_canada import DPD_API_RECORD, DPD_OFFICIAL_PAGE, dpd_product
+from services.readable_links import readable_product_link
 from sources.search_engine import COMPLETE_SEARCH_TIMEOUT_SECONDS, live_sources_pending, search_outcome, search_substance
 from sources.source_registry import connector_metadata
 from services.search_pipeline import (
@@ -193,17 +194,6 @@ def result_cache_key(
 
 def h(value: object) -> str:
     return escape("" if value is None else str(value))
-
-
-def readable_product_link(url: str) -> str:
-    """Where Open Product takes a person.
-
-    Health Canada's product link is its API record -- JSON, unreadable in a
-    browser -- because its DPD web pages have been out of service. Those
-    products open PharmaSearch's own page built from the same record.
-    """
-    code = health_canada_drug_code(url)
-    return f"/product/health-canada/{code}" if code else url
 
 
 def link_or_unavailable(url: str, label: str, missing_text: str = "Not available") -> str:
@@ -796,7 +786,7 @@ def health_canada_product(drug_code: str):
 
     official = DPD_OFFICIAL_PAGE.format(code=drug_code)
     data_record = DPD_API_RECORD.format(code=drug_code)
-    if not product:
+    if not str(product.get("brand_name") or "").strip():
         body = (
             '<p class="alert alert-warning">Health Canada did not return this product just now. '
             f'Try again in a moment, or open <a href="{h(official)}" target="_blank" rel="noopener noreferrer">'
@@ -1228,7 +1218,7 @@ def search_page(
             if row.get("view_only")
             else ""
         )
-        product_link = link_or_unavailable(readable_product_link(display_row["product_details_url"]), "Open Product")
+        product_link = link_or_unavailable(readable_product_link(display_row["product_details_url"], row), "Open Product")
         smpc_link = document_cell(row, display_row, "smpc_url", "SmPC")
         pil_link = document_cell(row, display_row, "pil_url", "PIL")
         assessment_link = document_cell(row, display_row, "assessment_report_url", "Assessment")
@@ -2106,7 +2096,7 @@ def catalogue(
                 <td>{h(display_row["region"])}</td>
                 <td>{h(display_row["registration_status"])}</td>
                 <td>{h(display_row["source"])}</td>
-                <td>{link_or_unavailable(readable_product_link(display_row["product_details_url"]), "Open Product")}</td>
+                <td>{link_or_unavailable(readable_product_link(display_row["product_details_url"], row), "Open Product")}</td>
                 <td>{h(display_row["strength"])}</td>
                 <td>{h(display_row["dosage_form"])}</td>
                 <td>{h(display_row["pack_size"])}</td>

@@ -1,4 +1,4 @@
-"""One clock for the three jobs that keep the data current.
+"""One clock for the jobs that keep the data current.
 
     python tools/scheduled_jobs.py            # run until stopped
     python tools/scheduled_jobs.py --status   # when each job last ran and is next due
@@ -7,6 +7,7 @@
     Every day 03:00   registers     download any register past its own cadence
     Sunday    02:00   live-sources  re-ask the live regulators about stored molecules
     Monday    10:00   mhra-links    back up, then repair links MHRA has deleted
+    Every day 05:00   quality       score each source's data, email what got worse
 
 This exists for the server, where there is no Task Scheduler: the container
 runs this one process instead of three cron-ish loops. On Windows the same
@@ -33,7 +34,7 @@ from typing import Callable
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 
-from tools import refresh_live_sources, refresh_registers, weekly_mhra_links  # noqa: E402
+from tools import quality_check, refresh_live_sources, refresh_registers, weekly_mhra_links  # noqa: E402
 
 LOG_DIR = Path(os.getenv("PHARMASEARCH_LOG_DIR") or (BACKEND / "logs"))
 LOG_PATH = LOG_DIR / "scheduled_jobs.log"
@@ -67,6 +68,8 @@ JOBS: tuple[Job, ...] = (
     Job("registers", 3, 0, lambda: refresh_registers.main([])),
     Job("live-sources", 2, 0, lambda: refresh_live_sources.main(["--molecules", "60", "--minutes", "300"]), weekday=6),
     Job("mhra-links", 10, 0, weekly_mhra_links.main, weekday=0),
+    # After the registers have brought in the night's data.
+    Job("quality", 5, 0, lambda: quality_check.main([])),
 )
 
 

@@ -5447,6 +5447,131 @@ class ManufacturerDuplicateTests(unittest.TestCase):
         self.assertEqual(clean_manufacturer("Sandoz GmbH; Sandoz GmbH; Lek d.d."), "Sandoz GmbH; Lek d.d.")
 
 
+class DataQualityTests(unittest.TestCase):
+    ROWS = [
+        # A plausible maker, a readable link: no problem.
+        {"id": 1, "source": "EMA", "product": "Forxiga 10 mg", "company": "AstraZeneca AB", "country": "Ireland",
+         "manufacturer_name": "AstraZeneca AB", "strength": "10 mg", "dosage_form": "Tablet",
+         "registration_number": "EU/1/12/795", "status": "Authorised", "product_url": "https://www.ema.europa.eu/x"},
+        # The same product again.
+        {"id": 2, "source": "EMA", "product": "Forxiga 10 mg", "company": "AstraZeneca AB", "country": "Ireland",
+         "manufacturer_name": "AstraZeneca AB", "strength": "10 mg", "dosage_form": "Tablet",
+         "registration_number": "EU/1/12/795", "status": "Authorised", "product_url": "https://www.ema.europa.eu/x"},
+        # A country where the maker should be, and no strength.
+        {"id": 3, "source": "EMA", "product": "Edistride 5 mg", "company": "AstraZeneca AB", "country": "Ireland",
+         "manufacturer_name": "Sweden", "strength": "", "dosage_form": "Tablet",
+         "registration_number": "EU/1/15/1052", "status": "Authorised", "product_url": "https://www.ema.europa.eu/y"},
+        # Health Canada's API record opens the readable page: not a bad link.
+        {"id": 4, "source": "Health Canada", "product": "CALCITRIOL INJECTION USP", "company": "STERIMAX INC",
+         "country": "Canada", "manufacturer_name": "", "strength": "2 MCG", "dosage_form": "Solution",
+         "registration_number": "02399342", "status": "Dormant",
+         "product_url": "https://health-products.canada.ca/api/drug/drugproduct/?lang=en&type=json&id=88423"},
+        # Another source's raw JSON, no maker and no holder.
+        {"id": 5, "source": "Somewhere", "product": "X 1 mg", "company": "", "country": "Y",
+         "manufacturer_name": "", "strength": "1 mg", "dosage_form": "Tablet", "registration_number": "1",
+         "status": "ok", "product_url": "https://api.example.test/record?format=json"},
+    ]
+
+    def report(self, rows=None):
+        from services.data_quality import build_report
+
+        return {item["source"]: item for item in build_report(rows or self.ROWS, health=[])["sources"]}
+
+    def test_each_pattern_is_counted_against_its_source(self):
+        sources = self.report()
+        ema, canada, other = sources["EMA"], sources["Health Canada"], sources["Somewhere"]
+        self.assertEqual(ema["counts"]["duplicate_rows"], 1)
+        self.assertEqual(ema["counts"]["manufacturer_suspicious"], 1)
+        self.assertEqual(ema["examples"]["manufacturer_suspicious"][0]["value"], "Sweden")
+        self.assertEqual(ema["counts"]["missing_key_fields"], 1)
+        self.assertEqual(canada["counts"]["manufacturer_holder_only"], 1)
+        self.assertEqual(canada["counts"]["unreadable_link"], 0)
+        self.assertEqual(canada["score"], 100)
+        self.assertEqual(other["counts"]["unreadable_link"], 1)
+        self.assertEqual(other["counts"]["manufacturer_missing"], 1)
+
+    def test_what_got_worse_is_reported_and_mailed(self):
+        from services import data_quality
+
+        before = {"sources": [{"source": "EMA", "rates": {check: 0.0 for check in data_quality.CHECKS}}]}
+        now = data_quality.build_report(
+            [dict(self.ROWS[2], id=n, product=f"P{n}") for n in range(30)], health=[]
+        )
+        found = data_quality.regressions(now, before)
+        self.assertIn(("EMA", "manufacturer_suspicious"), {(item["source"], item["check"]) for item in found})
+
+        sent = []
+        with patch.dict(os.environ, {"PHARMASEARCH_QUALITY_EMAIL": "qa@example.test"}), \
+                patch("services.admin_auth.email_is_configured", return_value=True), \
+                patch("services.admin_auth._deliver", side_effect=lambda *args: sent.append(args) or True):
+            self.assertEqual(data_quality.email_regressions(found, now), 1)
+        self.assertEqual(sent[0][0], "qa@example.test")
+        self.assertIn("EMA", sent[0][2])
+
+    def test_a_source_that_stopped_answering_is_news(self):
+        from services.data_quality import regressions
+
+        report = {"sources": [], "health": [{"source": "TGA Australia", "stopped": True}]}
+        self.assertEqual(regressions(report, None)[0]["check"], "stopped")
+
+    def test_the_report_is_stored_and_the_page_renders(self):
+        from jinja2 import Environment, FileSystemLoader
+        from services import data_quality
+
+        report = data_quality.build_report(self.ROWS, health=[{"source": "EMA", "runs": 3, "ok": 3, "failed": 0,
+                                                               "ok_before": 2, "last_ok": "2026-12-27T05:00", "stopped": False}])
+        report["regressions"] = []
+        data_quality.save_report(report)
+        stored = data_quality.latest_reports(1)[0]
+        self.assertEqual(stored["rows"], 5)
+
+        from admin_routes import QUALITY_SHORT
+
+        env = Environment(loader=FileSystemLoader(str(Path(__file__).parent / "templates")))
+        html = env.get_template("admin/quality.html").render(
+            report=stored, checks=data_quality.CHECKS, short=QUALITY_SHORT, recipients=[], active="quality",
+            notices=[], user="admin",
+        )
+        self.assertIn("Sources, worst first", html)
+        self.assertIn("Sweden", html)
+
+
+class ReadableLinkTests(unittest.TestCase):
+    def test_openfda_records_open_the_fdas_own_pages(self):
+        from services.readable_links import readable_product_link
+
+        anda = "https://api.fda.gov/drug/label.json?search=openfda.application_number%3A%22ANDA211544%22&limit=10"
+        monograph = "https://api.fda.gov/drug/label.json?search=openfda.application_number%3A%22M013%22&limit=10"
+        self.assertEqual(
+            readable_product_link(anda),
+            "https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=overview.process&ApplNo=211544",
+        )
+        self.assertEqual(
+            readable_product_link(monograph, {"product": "Tylenol Extra Strength"}),
+            "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=Tylenol+Extra+Strength",
+        )
+
+    def test_the_download_gets_full_addresses(self):
+        from services.readable_links import readable_product_address
+
+        canada = "https://health-products.canada.ca/api/drug/drugproduct/?lang=en&type=json&id=88423"
+        with patch.dict(os.environ, {"PHARMASEARCH_BASE_URL": "https://drugsearch.si/"}):
+            self.assertEqual(readable_product_address(canada), "https://drugsearch.si/product/health-canada/88423")
+        with patch.dict(os.environ, {"PHARMASEARCH_BASE_URL": ""}):
+            self.assertEqual(readable_product_address(canada), canada)
+
+    def test_the_nightly_check_merges_duplicates_first(self):
+        from services import data_quality
+
+        with patch("services.data_quality.merge_identical_rows", return_value={"copies_removed": 3}) as merge, \
+                patch("services.data_quality.build_report", return_value={"rows": 0, "sources": [], "health": [],
+                                                                          "generated_at": "2026-12-28T05:00:00"}), \
+                patch("services.data_quality.save_report"), patch("services.data_quality.latest_reports", return_value=[]):
+            report = data_quality.run_check(send_email=False)
+        merge.assert_called_once()
+        self.assertEqual(report["fixed"], {"duplicate_rows_merged": 3})
+
+
 class SearchScopeTests(unittest.TestCase):
     """A region, a country or a source searches exactly the connectors the
     registry puts there: the main page offers its lists from the registry."""
