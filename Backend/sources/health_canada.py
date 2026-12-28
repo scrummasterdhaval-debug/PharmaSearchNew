@@ -213,3 +213,48 @@ def run_health_canada_search(substance, limit=100):
             for record in records
             if record
         ]
+
+
+# Every dataset the Drug Product Database keeps for one drug code: what a
+# readable product page shows. Health Canada's own DPD pages have been out of
+# service at times (404 in September 2026, a maintenance page in December),
+# while this API kept answering.
+PRODUCT_DATASETS = (
+    "drugproduct", "activeingredient", "form", "route", "status",
+    "schedule", "packaging", "therapeuticclass",
+)
+DPD_API_RECORD = f"{BASE_URL}/drugproduct/?lang=en&type=json&id={{code}}"
+DPD_OFFICIAL_PAGE = f"{DPD_PRODUCT_URL}?lang=eng&code={{code}}"
+_API_RECORD_CODE = re.compile(
+    r"^https://health-products\.canada\.ca/(?:api/drug/drugproduct/\?(?:[^#]*&)?id=|dpd-bdpp/info(?:\.do)?\?(?:[^#]*&)?code=)(\d+)"
+)
+
+
+def drug_code_of(url: str) -> str:
+    """The drug code in a Health Canada product link, API record or DPD page."""
+    match = _API_RECORD_CODE.match(str(url or "").strip())
+    return match.group(1) if match else ""
+
+
+@lru_cache(maxsize=256)
+def _dpd_product_cached(drug_code: str) -> tuple[tuple[str, tuple[dict, ...]], ...]:
+    def one(dataset):
+        return dataset, tuple(_fetch_quietly(dataset, drug_code))
+
+    with ThreadPoolExecutor(max_workers=len(PRODUCT_DATASETS)) as executor:
+        return tuple(executor.map(one, PRODUCT_DATASETS))
+
+
+def dpd_product(drug_code: str) -> dict[str, list[dict]]:
+    """Every dataset's rows for one drug code, keyed by dataset name.
+
+    A product the API does not know comes back with an empty drugproduct list.
+    A failed lookup is not cached, so the next visit asks again.
+    """
+    code = str(drug_code).strip()
+    if not code.isdigit():
+        return {name: [] for name in PRODUCT_DATASETS}
+    record = {name: list(rows) for name, rows in _dpd_product_cached(code)}
+    if not record.get("drugproduct"):
+        _dpd_product_cached.cache_clear()
+    return record

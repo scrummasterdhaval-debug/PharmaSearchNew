@@ -7,7 +7,7 @@ from typing import Any
 import json
 from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -33,6 +33,7 @@ from sources.ema_product_parser import NotAnEmaPage, extract_product_page
 from sources.open_registers import warm_open_registers
 from sources.mhra import run_mhra_search
 from sources.mhra_product_parser import extract_mhra_product_page
+from sources.health_canada import DPD_API_RECORD, DPD_OFFICIAL_PAGE, dpd_product, drug_code_of as health_canada_drug_code
 from sources.search_engine import COMPLETE_SEARCH_TIMEOUT_SECONDS, live_sources_pending, search_outcome, search_substance
 from sources.source_registry import connector_metadata
 from services.search_pipeline import (
@@ -192,6 +193,17 @@ def result_cache_key(
 
 def h(value: object) -> str:
     return escape("" if value is None else str(value))
+
+
+def readable_product_link(url: str) -> str:
+    """Where Open Product takes a person.
+
+    Health Canada's product link is its API record -- JSON, unreadable in a
+    browser -- because its DPD web pages have been out of service. Those
+    products open PharmaSearch's own page built from the same record.
+    """
+    code = health_canada_drug_code(url)
+    return f"/product/health-canada/{code}" if code else url
 
 
 def link_or_unavailable(url: str, label: str, missing_text: str = "Not available") -> str:
@@ -767,6 +779,90 @@ def document_cell(row, display_row, field, label):
     return f'<span class="text-muted">{h(missing_field_value(row, field))}</span>'
 
 
+@app.get("/product/health-canada/{drug_code}", response_class=HTMLResponse)
+def health_canada_product(drug_code: str):
+    """One Canadian product, readable: every Drug Product Database record for it."""
+    if not drug_code.isdigit():
+        raise HTTPException(status_code=404, detail="No such Health Canada product")
+    record = dpd_product(drug_code)
+    product = (record["drugproduct"] or [{}])[0]
+
+    def field(row: dict[str, Any], *names: str) -> str:
+        return " ".join(str(row.get(name) or "").strip() for name in names if str(row.get(name) or "").strip())
+
+    def listed(rows: list[dict[str, Any]], *names: str) -> str:
+        values = [field(row, *names) for row in rows]
+        return "; ".join(dict.fromkeys(value for value in values if value))
+
+    official = DPD_OFFICIAL_PAGE.format(code=drug_code)
+    data_record = DPD_API_RECORD.format(code=drug_code)
+    if not product:
+        body = (
+            '<p class="alert alert-warning">Health Canada did not return this product just now. '
+            f'Try again in a moment, or open <a href="{h(official)}" target="_blank" rel="noopener noreferrer">'
+            "Health Canada's page for it</a>.</p>"
+        )
+        title = "Health Canada product"
+    else:
+        status = (record["status"] or [{}])[0]
+        rows = [
+            ("Brand name", field(product, "brand_name", "descriptor")),
+            ("DIN", field(product, "drug_identification_number")),
+            ("Company", field(product, "company_name")),
+            ("Class", field(product, "class_name")),
+            ("Status", field(status, "status") + (f" (since {field(status, 'history_date')})" if field(status, "history_date") else "")),
+            ("First marketed", field(status, "original_market_date")),
+            ("Dosage form", listed(record["form"], "pharmaceutical_form_name")),
+            ("Route", listed(record["route"], "route_of_administration_name")),
+            ("Schedule", listed(record["schedule"], "schedule_name")),
+            ("ATC", listed(record["therapeuticclass"], "tc_atc_number", "tc_atc")),
+            ("Packaging", listed(record["packaging"], "package_size", "package_size_unit", "package_type", "product_information")),
+            ("Last updated by Health Canada", field(product, "last_update_date")),
+            ("Drug code", drug_code),
+        ]
+        details = "".join(
+            f'<tr><th scope="row" class="w-25">{h(label)}</th><td>{h(value)}</td></tr>'
+            for label, value in rows if value
+        )
+        ingredients = "".join(
+            f"<tr><td>{h(field(item, 'ingredient_name'))}</td><td>{h(field(item, 'strength', 'strength_unit'))}"
+            + (f" per {h(field(item, 'dosage_value', 'dosage_unit'))}" if field(item, "dosage_unit") else "")
+            + "</td></tr>"
+            for item in record["activeingredient"]
+        )
+        title = field(product, "brand_name") or "Health Canada product"
+        body = f"""
+        <table class="table table-sm table-bordered mb-4"><tbody>{details}</tbody></table>
+        <h2 class="h5">Active ingredients</h2>
+        <table class="table table-sm table-bordered mb-4">
+            <thead class="table-light"><tr><th>Ingredient</th><th>Strength</th></tr></thead>
+            <tbody>{ingredients or '<tr><td colspan="2" class="text-muted">Not given</td></tr>'}</tbody>
+        </table>"""
+    return HTMLResponse(f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{h(title)} - Health Canada</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+<div class="container my-4" style="max-width: 900px;">
+    <p><a href="javascript:history.back()">&larr; Back to results</a></p>
+    <h1 class="h3 mb-1">{h(title)}</h1>
+    <p class="text-muted mb-4">Canada &middot; Health Canada Drug Product Database</p>
+    {body}
+    <p class="small text-muted">
+        Source: Health Canada Drug Product Database.
+        <a href="{h(official)}" target="_blank" rel="noopener noreferrer">Health Canada's page for this product</a>
+        (Health Canada sometimes takes it down for maintenance) &middot;
+        <a href="{h(data_record)}" target="_blank" rel="noopener noreferrer">Data record (JSON)</a>
+    </p>
+</div>
+</body>
+</html>""")
+
+
 @app.get("/api/live_pending")
 def live_pending(substance: str, sources: list[str] | None = Query(default=None)):
     """The sources a search page's live search is still waiting on."""
@@ -1132,7 +1228,7 @@ def search_page(
             if row.get("view_only")
             else ""
         )
-        product_link = link_or_unavailable(display_row["product_details_url"], "Open Product")
+        product_link = link_or_unavailable(readable_product_link(display_row["product_details_url"]), "Open Product")
         smpc_link = document_cell(row, display_row, "smpc_url", "SmPC")
         pil_link = document_cell(row, display_row, "pil_url", "PIL")
         assessment_link = document_cell(row, display_row, "assessment_report_url", "Assessment")
@@ -2008,7 +2104,7 @@ def catalogue(
                 <td>{h(display_row["region"])}</td>
                 <td>{h(display_row["registration_status"])}</td>
                 <td>{h(display_row["source"])}</td>
-                <td>{link_or_unavailable(display_row["product_details_url"], "Open Product")}</td>
+                <td>{link_or_unavailable(readable_product_link(display_row["product_details_url"]), "Open Product")}</td>
                 <td>{h(display_row["strength"])}</td>
                 <td>{h(display_row["dosage_form"])}</td>
                 <td>{h(display_row["pack_size"])}</td>

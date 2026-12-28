@@ -5377,6 +5377,58 @@ class EarlyResultsTests(unittest.TestCase):
         self.assertEqual(sorted(row["product"] for row in rows), ["Quick 500 mg", "Slow 500 mg"])
 
 
+class HealthCanadaProductPageTests(unittest.TestCase):
+    """Open Product on a Canadian row opens a readable page, not the API's JSON."""
+
+    RECORD = {
+        "drugproduct": [{"drug_code": 88423, "class_name": "Human", "drug_identification_number": "02399342",
+                         "brand_name": "CALCITRIOL INJECTION USP", "descriptor": "", "number_of_ais": "1",
+                         "ai_group_no": "0113628003", "company_name": "STERIMAX INC", "last_update_date": "2025-03-22"}],
+        "activeingredient": [{"ingredient_name": "CALCITRIOL", "strength": "1", "strength_unit": "MCG",
+                              "dosage_value": "1", "dosage_unit": "ML"}],
+        "form": [{"pharmaceutical_form_name": "SOLUTION"}],
+        "route": [{"route_of_administration_name": "INTRAVENOUS"}],
+        "status": [{"status": "DORMANT", "history_date": "2024-01-10", "original_market_date": "2013-05-01"}],
+        "schedule": [{"schedule_name": "Prescription"}],
+        "packaging": [{"package_size": "1", "package_size_unit": "ML", "package_type": "AMPOULE"}],
+        "therapeuticclass": [{"tc_atc_number": "A11CC04", "tc_atc": "CALCITRIOL"}],
+    }
+
+    def setUp(self):
+        from sources import health_canada
+
+        health_canada._dpd_product_cached.cache_clear()
+        self.addCleanup(health_canada._dpd_product_cached.cache_clear)
+
+    def test_the_link_goes_to_the_readable_page(self):
+        from main import readable_product_link
+
+        api = "https://health-products.canada.ca/api/drug/drugproduct/?lang=en&type=json&id=88423"
+        old_page = "https://health-products.canada.ca/dpd-bdpp/info.do?lang=en&code=88423"
+        self.assertEqual(readable_product_link(api), "/product/health-canada/88423")
+        self.assertEqual(readable_product_link(old_page), "/product/health-canada/88423")
+        self.assertEqual(readable_product_link("https://example.test/x"), "https://example.test/x")
+
+    def test_the_page_shows_the_whole_record(self):
+        from main import health_canada_product
+
+        with patch("sources.health_canada._fetch", side_effect=lambda dataset, **params: self.RECORD[dataset]):
+            page = health_canada_product("88423").body.decode()
+        for text in ("CALCITRIOL INJECTION USP", "02399342", "STERIMAX INC", "SOLUTION", "INTRAVENOUS",
+                     "A11CC04", "1 MCG per 1 ML", "2013-05-01", "Prescription", "1 ML AMPOULE"):
+            self.assertIn(text, page)
+        self.assertIn("dpd-bdpp/info?lang=eng&amp;code=88423", page)
+
+    def test_an_unanswered_product_says_so_and_is_asked_again_next_time(self):
+        from main import health_canada_product
+
+        with patch("sources.health_canada._fetch", side_effect=requests.ConnectionError("down")):
+            page = health_canada_product("88423").body.decode()
+        self.assertIn("did not return this product", page)
+        with patch("sources.health_canada._fetch", side_effect=lambda dataset, **params: self.RECORD[dataset]):
+            self.assertIn("STERIMAX INC", health_canada_product("88423").body.decode())
+
+
 class SearchScopeTests(unittest.TestCase):
     """A region, a country or a source searches exactly the connectors the
     registry puts there: the main page offers its lists from the registry."""
