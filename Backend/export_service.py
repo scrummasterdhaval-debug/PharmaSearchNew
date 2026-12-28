@@ -45,6 +45,10 @@ EXPORT_COLUMNS = [
     "Region",
     "Product Name",
     "Company",
+    # Right after the company: buyers look for the maker first, and at
+    # column 16 it went unseen.
+    "Manufacturer Name",
+    "Manufacturer Country",
     "Brand Name",
     "Molecule",
     "Molecule (Active Ingredient(s))",
@@ -56,8 +60,6 @@ EXPORT_COLUMNS = [
     "Therapeutic Category",
     "MA Holder Name",
     "Applicant / Sponsor",
-    "Manufacturer Name",
-    "Manufacturer Country",
     "Manufacturer Address / Site",
     "Manufacturer Role",
     "Batch Release Manufacturer",

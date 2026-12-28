@@ -1238,6 +1238,8 @@ def search_page(
                 <td>{h(display_row["molecule"])}</td>
                 <td>{h(display_row["product"])}</td>
                 <td>{h(display_row["company"])}</td>
+                <td>{h(display_row["manufacturer_name"])}</td>
+                <td>{h(display_row["manufacturer_country"])}</td>
                 <td>{h(display_row["region"])}</td>
                 <td>{h(display_row["source"])}{view_only_badge}</td>
                 <td>{h(display_row["country"])}</td>
@@ -1250,8 +1252,6 @@ def search_page(
                 <td>{h(display_row["therapeutic_category"])}</td>
                 <td>{h(display_row["ma_holder"])}</td>
                 <td>{h(display_row["applicant_sponsor"])}</td>
-                <td>{h(display_row["manufacturer_name"])}</td>
-                <td>{h(display_row["manufacturer_country"])}</td>
                 <td>{h(display_row["manufacturer_address"])}</td>
                 <td>{h(display_row["manufacturer_role"])}</td>
                 <td>{h(display_row["verification_status"])}</td>
@@ -1602,8 +1602,10 @@ def search_page(
             .results-table td:nth-child(2) {{
                 min-width: 280px;
             }}
-            .results-table th:nth-child(8),
-            .results-table td:nth-child(8),
+            .results-table th:nth-child(4),
+            .results-table td:nth-child(4),
+            .results-table th:nth-child(10),
+            .results-table td:nth-child(10),
             .results-table th:nth-child(18),
             .results-table td:nth-child(18),
             .results-table th:nth-child(19),
@@ -1612,10 +1614,10 @@ def search_page(
             .results-table td:nth-child(20) {{
                 min-width: 230px;
             }}
-            .results-table th:nth-child(12),
-            .results-table td:nth-child(12),
-            .results-table th:nth-child(13),
-            .results-table td:nth-child(13) {{
+            .results-table th:nth-child(14),
+            .results-table td:nth-child(14),
+            .results-table th:nth-child(15),
+            .results-table td:nth-child(15) {{
                 min-width: 220px;
             }}
             /* The results scroll inside their own box, with the header
@@ -1697,6 +1699,8 @@ def search_page(
                     <th>{sort_label("substance", "Molecule")}</th>
                     <th>{sort_label("product", "Product Name")}</th>
                     <th>{sort_label("company", "Company")}</th>
+                    <th>{sort_label("manufacturer_name", "Manufacturer Name")}</th>
+                    <th>{sort_label("manufacturer_country", "Manufacturer Country")}</th>
                     <th>{sort_label("region", "Region")}</th>
                     <th>{sort_label("source", "Source")}</th>
                     <th>{sort_label("country", "Country")}</th>
@@ -1709,8 +1713,6 @@ def search_page(
                     <th>{sort_label("therapeutic_category", "Therapeutic Category")}</th>
                     <th>{sort_label("ma_holder", "MA Holder Name")}</th>
                     <th>Applicant / Sponsor</th>
-                    <th>{sort_label("manufacturer_name", "Manufacturer Name")}</th>
-                    <th>{sort_label("manufacturer_country", "Manufacturer Country")}</th>
                     <th>Manufacturer Address / Site</th>
                     <th>Manufacturer Role</th>
                     <th>Verification</th>
@@ -1725,20 +1727,20 @@ def search_page(
                     <th><input form="result-filter-form" class="form-control form-control-sm" name="substance_filter" value="{h(substance_filter)}" placeholder="Filter"></th>
                     <th><input form="result-filter-form" class="form-control form-control-sm" name="product_filter" value="{h(product_filter)}" placeholder="Filter"></th>
                     <th><input form="result-filter-form" class="form-control form-control-sm" name="company_filter" value="{h(company_filter)}" placeholder="Filter"></th>
+                    <th><input form="result-filter-form" class="form-control form-control-sm" name="manufacturer_name_filter" value="{h(manufacturer_name_filter)}" placeholder="Filter"></th>
+                    <th><input form="result-filter-form" class="form-control form-control-sm" name="manufacturer_country_filter" value="{h(manufacturer_country_filter)}" placeholder="Filter"></th>
                     <th><select id="region-filter" form="result-filter-form" class="form-select form-select-sm" name="region">{region_options}</select></th>
                     <th><select id="source-filter" form="result-filter-form" class="form-select form-select-sm" name="source">{source_options}</select></th>
                     <th><select id="country-filter" form="result-filter-form" class="form-select form-select-sm" name="country">{country_options}</select></th>
                     <th><select form="result-filter-form" class="form-select form-select-sm" name="status" onchange="this.form.submit()">{status_options}</select></th>
-                    <th><input class="form-control form-control-sm page-column-filter" data-column="7" placeholder="Filter"></th>
+                    <th><input class="form-control form-control-sm page-column-filter" data-column="9" placeholder="Filter"></th>
                     <th><input form="result-filter-form" class="form-control form-control-sm" name="strength_filter" value="{h(strength_filter)}" placeholder="Filter"></th>
                     <th><input form="result-filter-form" class="form-control form-control-sm" name="dosage_form_filter" value="{h(dosage_form_filter)}" placeholder="Filter"></th>
                     <th><input form="result-filter-form" class="form-control form-control-sm" name="pack_size_filter" value="{h(pack_size_filter)}" placeholder="Filter"></th>
                     <th><input form="result-filter-form" class="form-control form-control-sm" name="atc_code_filter" value="{h(atc_code_filter)}" placeholder="Filter"></th>
                     <th><input form="result-filter-form" class="form-control form-control-sm" name="therapeutic_category_filter" value="{h(therapeutic_category_filter)}" placeholder="Filter"></th>
                     <th><input form="result-filter-form" class="form-control form-control-sm" name="ma_holder_filter" value="{h(ma_holder_filter)}" placeholder="Filter"></th>
-                    <th><input class="form-control form-control-sm page-column-filter" data-column="14" placeholder="Filter"></th>
-                    <th><input form="result-filter-form" class="form-control form-control-sm" name="manufacturer_name_filter" value="{h(manufacturer_name_filter)}" placeholder="Filter"></th>
-                    <th><input form="result-filter-form" class="form-control form-control-sm" name="manufacturer_country_filter" value="{h(manufacturer_country_filter)}" placeholder="Filter"></th>
+                    <th><input class="form-control form-control-sm page-column-filter" data-column="16" placeholder="Filter"></th>
                     <th><input class="form-control form-control-sm page-column-filter" data-column="17" placeholder="Filter"></th>
                     <th><input class="form-control form-control-sm page-column-filter" data-column="18" placeholder="Filter"></th>
                     <th><input class="form-control form-control-sm page-column-filter" data-column="19" placeholder="Filter"></th>
