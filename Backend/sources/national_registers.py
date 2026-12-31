@@ -422,7 +422,9 @@ def run_urpl_poland_search(substance: str) -> list[dict[str, Any]]:
 
 # ---------------------------------------------------------------- Czechia
 
-CZECH_CATALOGUE = "https://opendata.sukl.cz/?q=katalog%2Fdatabaze-lecivych-pripravku-dlp"
+# SUKL moved its open data to opendata.sukl.gov.cz in late 2026, under a new
+# catalogue; the old address answers with the home page.
+CZECH_CATALOGUE = "https://opendata.sukl.gov.cz/katalog-otevrenych-dat/databaze-lecivych-pripravku-dlp"
 CZECH_PAGE = "https://prehledy.sukl.cz/prehled_leciv.html"
 # Registration states worth showing; the rest are treatment programmes,
 # emergency permits and foods for special medical purposes, which are not
@@ -453,7 +455,7 @@ def fetch_czech(register: OpenRegister, workdir: Path) -> Path:
 
     page = requests.get(CZECH_CATALOGUE, timeout=DOWNLOAD_TIMEOUT)
     page.raise_for_status()
-    links = re.findall(r'href="(https://opendata\.sukl\.cz/soubory/[^"]+/DLP\d{8}\.zip)"', page.text)
+    links = re.findall(r'href="(https://opendata\.sukl(?:\.gov)?\.cz/soubory/[^"]+/DLP\d{8}\.zip)"', page.text)
     if not links:
         raise RuntimeError("SUKL's catalogue page names no DLP file")
     return download_file(register, sorted(links)[-1], workdir / "dlp.zip")

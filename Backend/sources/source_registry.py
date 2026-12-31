@@ -19,8 +19,6 @@ from sources.regional_live import (
     run_bpom_indonesia_search,
     run_dav_vietnam_search,
     run_cyprus_pharmaceutical_services_search,
-    run_fda_orange_book_search,
-    run_fda_purple_book_search,
     run_fda_ghana_search,
     run_fda_philippines_search,
     run_hong_kong_drug_office_search,
@@ -38,6 +36,8 @@ from sources.eof_greece import run_eof_greece_search
 from sources.germany_bfarm import run_germany_bfarm_search
 from sources.japan_nhi import run_mhlw_japan_search
 from sources.fda_drugsfda import run_drugs_at_fda_search
+from sources.fda_orange_book import run_fda_orange_book_search
+from sources.fda_purple_book import run_fda_purple_book_search
 from sources.taiwan_fda import run_tfda_taiwan_search
 from sources.grls_russia import run_grls_register_search
 from sources.open_data_registers import (

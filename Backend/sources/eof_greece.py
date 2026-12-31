@@ -11,9 +11,12 @@ substances and the SmPC and leaflet. It does not name a manufacturer; that is
 in the leaflet, which is linked.
 """
 import re
+import tempfile
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
@@ -149,9 +152,29 @@ def _view_state(html: str) -> str:
     return match.group(1) if match else ""
 
 
+# EOF's server sends its certificate without the Let's Encrypt intermediate
+# (YR2) and the cross-signed root (Root YR) that link it to a trusted root,
+# so every connection failed verification. They are supplied here.
+CHAIN_FILE = Path(__file__).resolve().parent / "certs" / "letsencrypt_yr2_chain.pem"
+
+
+@lru_cache(maxsize=1)
+def ca_bundle() -> str:
+    """certifi's roots plus the two certificates EOF leaves out."""
+    import certifi
+
+    bundle = Path(tempfile.gettempdir()) / "pharmasearch_eof_greece_ca.pem"
+    bundle.write_text(
+        Path(certifi.where()).read_text(encoding="ascii") + "\n" + CHAIN_FILE.read_text(encoding="ascii"),
+        encoding="ascii",
+    )
+    return str(bundle)
+
+
 class Register:
     def __init__(self) -> None:
         self.session = requests.Session()
+        self.session.verify = ca_bundle()
         response = self.session.get(HOME_URL, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
         self.view_state = _view_state(response.text)

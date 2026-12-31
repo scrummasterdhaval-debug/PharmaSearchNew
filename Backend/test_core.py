@@ -5585,6 +5585,104 @@ class ReadableLinkTests(unittest.TestCase):
         self.assertEqual(report["fixed"], {"duplicate_rows_merged": 3})
 
 
+class OrangeBookTests(unittest.TestCase):
+    # The head of products.txt as FDA publishes it (December 2026).
+    PRODUCTS = (
+        "Ingredient~DF;Route~Trade_Name~Applicant~Strength~Appl_Type~Appl_No~Product_No~TE_Code~Approval_Date~RLD~RS~Type~Applicant_Full_Name\n"
+        "METFORMIN HYDROCHLORIDE~FOR SUSPENSION, EXTENDED RELEASE;ORAL~RIOMET ER~SUN PHARM~500MG/5ML~N~212595~001~~Aug 29, 2019~Yes~No~DISCN~SUN PHARMACEUTICAL INDUSTRIES LTD\n"
+        "METFORMIN HYDROCHLORIDE~SOLUTION;ORAL~METFORMIN HYDROCHLORIDE~ANNORA PHARMA~500MG/5ML~A~215008~001~AB~Mar 13, 2025~No~No~RX~ANNORA PHARMA PRIVATE LTD\n"
+    )
+
+    def test_each_product_becomes_a_row(self):
+        from sources.fda_orange_book import build_rows, read_records
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "products.txt"
+            path.write_text(self.PRODUCTS, encoding="latin-1")
+            rows = [row for _, row in build_rows(read_records(None, path), "2026-12-31")]
+        self.assertEqual(len(rows), 2)
+        generic = rows[1]
+        self.assertEqual(generic["product"], "METFORMIN HYDROCHLORIDE 500MG/5ML")
+        self.assertEqual(generic["company"], "ANNORA PHARMA PRIVATE LTD")
+        self.assertEqual((generic["dosage_form"], generic["route"]), ("Solution", "Oral"))
+        self.assertEqual(generic["registration_number"], "ANDA215008 product 001")
+        self.assertEqual(generic["registration_date"], "2025-03-13")
+        self.assertEqual((generic["status"], generic["te_code"]), ("Marketed (prescription)", "AB"))
+        self.assertIn("ApplNo=215008", generic["product_url"])
+        self.assertEqual(rows[0]["status"], "Discontinued")
+        self.assertEqual(rows[0]["reference_drug"], "Reference listed drug")
+
+    def test_without_fdas_file_the_entries_come_from_drugs_at_fda(self):
+        from sources import fda_orange_book
+        from sources.open_registers import RegisterNotReady
+
+        drugs_at_fda = [
+            {"product": "GLUCOPHAGE 500MG", "source": "Drugs@FDA", "te_code": "", "reference_drug": "Yes"},
+            {"product": "METFORMIN 500MG", "source": "Drugs@FDA", "te_code": "AB", "reference_drug": "No"},
+            {"product": "OLD 500MG", "source": "Drugs@FDA", "te_code": "", "reference_drug": "No"},
+        ]
+        with patch("sources.fda_orange_book.search_register", side_effect=RegisterNotReady("refused")), \
+                patch("sources.fda_drugsfda.run_drugs_at_fda_search", return_value=drugs_at_fda):
+            rows = fda_orange_book.run_fda_orange_book_search("metformin")
+        self.assertEqual([row["product"] for row in rows], ["GLUCOPHAGE 500MG", "METFORMIN 500MG"])
+        self.assertEqual({row["source"] for row in rows}, {"FDA Orange Book"})
+        self.assertEqual(rows[0]["reference_drug"], "Reference listed drug")
+
+
+class PurpleBookTests(unittest.TestCase):
+    # The January 2026 file's layout: a changes section, then the full list,
+    # each under its own header row; Humira's 40 mg syringe is in both.
+    HEADER = ("N/R/U,Applicant,BLA Number,Proprietary Name,Proper Name,BLA Type,Strength,Dosage Form,"
+              "Route of Administration,Product Presentation,Marketing Status,Licensure,Approval Date,"
+              "Ref. Product Proper Name,Ref. Product Proprietary Name,Supplement Number,Submission Type,"
+              "License Number,Product Number,Center\n")
+    FILE = (
+        "Purple Book Monthly Historical Data Changes Report - January 2026,,,,,\n,,,,,\n" + HEADER
+        + "N,Biocon Biologics Inc.,761274,Yesafili,aflibercept-jbvf,351(k) Biosimilar,2MG/0.05ML,Injection ,Intravitreal,"
+          "Pre-Filled Syringe,Rx,Licensed,13-Jan-26,aflibercept,Eylea,1,Supplement,2324,2,CDER\n"
+        + "U,AbbVie Inc.,125057,Humira,adalimumab,351(a),40MG/0.8ML,Injection ,Subcutaneous,Pre-Filled Syringe,Rx,"
+          "Licensed,31-Dec-02,N/A,N/A,,Original,1889,2,CDER\n"
+        + ",,,,,\nPurple Book Data,,,,,\n" + HEADER
+        + ",AbbVie Inc.,125057,Humira,adalimumab,351(a),40MG/0.8ML,Injection ,Subcutaneous,Pre-Filled Syringe,Rx,"
+          "Licensed,31-Dec-02,N/A,N/A,,Original,1889,2,CDER\n"
+        + ",Stratatech Corporation,125730,StrataGraft,keratinocytes,351(a),100CM SQUARED,Cell Sheets,Topical,Pouch,"
+          "Disc,Voluntarily Revoked,15-Jun-21,N/A,N/A,0,Original,2144,1,CBER\n"
+    )
+
+    def test_every_section_is_read_and_each_product_kept_once(self):
+        from sources.fda_purple_book import build_rows, read_records
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "purple_book.csv"
+            path.write_text(self.FILE, encoding="utf-8")
+            rows = {row["product"]: row for _, row in build_rows(read_records(None, path), "2026-12-31")}
+        self.assertEqual(sorted(rows), ["Humira 40MG/0.8ML", "StrataGraft 100CM SQUARED", "Yesafili 2MG/0.05ML"])
+        biosimilar = rows["Yesafili 2MG/0.05ML"]
+        self.assertEqual(biosimilar["company"], "Biocon Biologics Inc.")
+        self.assertEqual(biosimilar["registration_date"], "2026-01-13")
+        self.assertEqual(biosimilar["reference_drug"], "Eylea / aflibercept")
+        self.assertEqual(biosimilar["authorisation_scope"], "351(k) Biosimilar")
+        self.assertIn("ApplNo=761274", biosimilar["product_url"])
+        self.assertEqual(rows["StrataGraft 100CM SQUARED"]["status"], "Voluntarily Revoked")
+        self.assertEqual(rows["Humira 40MG/0.8ML"]["pack_size"], "Pre-Filled Syringe")
+
+    def test_both_date_layouts_are_read(self):
+        from sources.fda_purple_book import _iso
+
+        self.assertEqual(_iso("13-Jan-26"), "2026-01-13")
+        self.assertEqual(_iso("November 15, 2019"), "2019-11-15")
+
+    def test_the_newest_month_is_downloaded(self):
+        from sources.fda_purple_book import newest_file
+
+        page = (
+            '<a href="https://x/PurpleBook/2025/purplebook-search-december-data-download.csv">'
+            '<a href="https://x/PurpleBook/2026/purplebook-search-january-data-download.csv">'
+            '<a href="https://x/PurpleBook/2025/purplebook-search-november-data-download.csv">'
+        )
+        self.assertTrue(newest_file(page).endswith("2026/purplebook-search-january-data-download.csv"))
+
+
 class SearchScopeTests(unittest.TestCase):
     """A region, a country or a source searches exactly the connectors the
     registry puts there: the main page offers its lists from the registry."""

@@ -28,6 +28,7 @@ from sources.open_registers import OpenRegister, add_register
 KAZAKHSTAN_API = "https://register.ndda.kz/register/api/v1/PharmaRegister/list/paged"
 KAZAKHSTAN_PAGE = "https://register.ndda.kz/"
 KAZAKHSTAN_PAGE_SIZE = 200  # the service's own ceiling
+KAZAKHSTAN_PAUSE_SECONDS = 1.0
 KAZAKHSTAN_KIND = {"Eaes": "EAEU registration", "National": "National registration"}
 
 
@@ -43,20 +44,30 @@ def fetch_kazakhstan(register: OpenRegister, workdir: Path) -> Path:
     page, last_page = 1, 1
     with destination.open("w", encoding="utf-8") as handle:
         while page <= last_page:
-            for attempt in range(3):
+            for attempt in range(6):
                 try:
                     response = session.post(
                         KAZAKHSTAN_API,
                         json={"currentPage": page, "perPage": KAZAKHSTAN_PAGE_SIZE},
                         timeout=DOWNLOAD_TIMEOUT,
                     )
+                    if response.status_code == 429:
+                        # Asked too fast: wait as told, or longer each time.
+                        wait = response.headers.get("Retry-After", "")
+                        time.sleep(int(wait) if wait.isdigit() else 15 * (attempt + 1))
+                        continue
                     response.raise_for_status()
                     body = response.json()
                     break
                 except (requests.RequestException, ValueError):
-                    if attempt == 2:
+                    if attempt == 5:
                         raise
                     time.sleep(5 * (attempt + 1))
+            else:
+                raise RuntimeError(f"NDDA kept refusing page {page} as too many requests")
+            # 137 pages one after another drew 429 Too Many Requests; a second
+            # between them is accepted (checked 2026-12-31).
+            time.sleep(KAZAKHSTAN_PAUSE_SECONDS)
             last_page = int(body.get("lastPage") or page)
             for record in body.get("data") or []:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
